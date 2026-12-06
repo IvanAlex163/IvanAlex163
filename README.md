@@ -20,3 +20,6 @@ Text recognition depends on the Android speech engine. Product segmentation uses
 
 ## Build
 GitHub Actions / Build FinMate APK, branch finmate-android.
+
+## Version 1.3
+Safer manual and voice shopping workflow: input -> inline preview -> confirm -> SQLite transaction -> render. Errors are captured and can be copied via Settings. Separate package ID so v1.2 is not overwritten, due to per-run debug signing keys.

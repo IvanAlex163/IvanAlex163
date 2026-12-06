@@ -108,7 +108,18 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         body=col();pad(body,20,12);scroll.addView(body);
-        if(activeTab==0)home();else if(activeTab==1)expenses();else if(activeTab==2)shopping();else stats();
+        try {
+            if(activeTab==0)home();else if(activeTab==1)expenses();else if(activeTab==2)shopping();else stats();
+        } catch(Throwable unexpected) {
+            saveVoiceError(unexpected);
+            body.removeAllViews();
+            gap(body,18);
+            body.addView(txt("Ошибка экрана. Данные не удалены.",18,WHITE,true));
+            gap(body,10);
+            body.addView(action("Копировать отчёт",CARD2,WHITE,()->showError()));
+            gap(body,10);
+            body.addView(action("Главная",GREEN,BG,()->{activeTab=0;render();}));
+        }
         gap(body,22);bottomNav();
     }
     private void bottomNav(){
@@ -306,8 +317,11 @@ public class MainActivity extends Activity {
         manual.addView(txt("Добавить вручную",15,WHITE,true));gap(manual,10);
         EditText text=input("Хлеб, молоко 2 л, яйца");
         manual.addView(text);gap(manual,10);
-        manual.addView(action("+  Добавить товары",Color.rgb(35,174,118),BG,()->{
-            addShopping(ShoppingParser.parse(text.getText().toString()));render();
+        manual.addView(action("+  Разобрать список",Color.rgb(35,174,118),BG,()->{
+            String raw=text.getText().toString().trim();
+            if(raw.isEmpty()){text.setError("Сначала введи товары");return;}
+            pendingRaw=raw;pendingType="shopping";
+            safeRenderAfterShopping();
         }));
         addCard(body,manual,10);
         String err=prefs.getString("voice_error","");
@@ -335,17 +349,46 @@ public class MainActivity extends Activity {
             for(String entry:edit.getText().toString().split("\\r?\\n")){
                 String value=entry.trim();if(!value.isEmpty())values.add(value);
             }
-            addShopping(values);pendingRaw="";toast("Добавлено товаров: "+values.size());render();
+            if(values.isEmpty()){toast("Список пуст");return;}
+            if(addShoppingSafe(values)){
+                pendingRaw="";toast("Добавлено товаров: "+values.size());
+                safeRenderAfterShopping();
+            }
         }),buttons,1.4f,0);
         panel.addView(buttons);gap(panel,8);
         TextView cancel=txt("Отмена",13,MUTED,false);cancel.setGravity(Gravity.CENTER);
         panel.addView(cancel);cancel.setOnClickListener(v->{pendingRaw="";render();});
         addCard(body,panel,13);
     }
-    private void addShopping(ArrayList<String> entries){
-        SQLiteDatabase sql=db.getWritableDatabase();sql.beginTransaction();
-        try{for(String value:entries){if(value.trim().isEmpty())continue;ContentValues cv=new ContentValues();cv.put("name",value.trim());cv.put("checked",0);sql.insert("shopping",null,cv);}sql.setTransactionSuccessful();}
-        finally{sql.endTransaction();}
+    private boolean addShoppingSafe(ArrayList<String> entries) {
+        SQLiteDatabase database=null;
+        try {
+            database=db.getWritableDatabase();
+            database.beginTransaction();
+            for(String value:entries) {
+                if(value==null || value.trim().isEmpty()) continue;
+                ContentValues record=new ContentValues();
+                record.put("name",value.trim());
+                record.put("checked",0);
+                long inserted=database.insertOrThrow("shopping",null,record);
+                if(inserted<0)throw new SQLiteException("Не удалось сохранить товар");
+            }
+            database.setTransactionSuccessful();
+            return true;
+        }catch(Exception ex){
+            saveVoiceError(ex);
+            toast("Ошибка сохранения. Нажми Настройки → Отчёт об ошибках");
+            return false;
+        }finally{
+            if(database!=null && database.inTransaction()) database.endTransaction();
+        }
+    }
+    private void safeRenderAfterShopping() {
+        try { render(); }
+        catch(Throwable ex) {
+            saveVoiceError(ex);
+            toast("Ошибка интерфейса. Данные сохранены, открой отчёт об ошибках.");
+        }
     }
     private void expensePreview(){
         LinearLayout panel=surface(CARD2,17,13,13);
@@ -448,7 +491,7 @@ public class MainActivity extends Activity {
     }
     private void settings(){
         new AlertDialog.Builder(this).setTitle("FinMate • Настройки")
-            .setItems(new String[]{"Валюта: "+currency,"Экспорт расходов CSV","Отчёт об ошибке диктовки"},
+            .setItems(new String[]{"Валюта: "+currency,"Экспорт расходов CSV","Отчёт об ошибках"},
                 (d,i)->{if(i==0)currencyDialog();else if(i==1)exportCsv();else showError();}).show();
     }
     private void currencyDialog(){
