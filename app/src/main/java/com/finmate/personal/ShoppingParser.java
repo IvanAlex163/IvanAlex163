@@ -29,19 +29,21 @@ public final class ShoppingParser {
       + "ручк|карандаш|тетрад|альбом|скотч|клей|ножниц|"
       + "корм|лекарств|витамин|хозяйственн|посуд|фильтр|";
 
+    private static final int UNICODE_IGNORE_CASE = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+
     // Match common nouns in multiple grammatical forms.
     private static final Pattern PRODUCT =
-        Pattern.compile("(?i)\\b(?:" + STEMS.substring(0, STEMS.length()-1) + ")\\p{L}*\\b");
+        Pattern.compile("(?i)\\b(?:" + STEMS.substring(0, STEMS.length()-1) + ")\\p{L}*\\b", UNICODE_IGNORE_CASE);
 
     private static final Pattern EXPLICIT =
-        Pattern.compile("(?i)\\s*(?:[,;\\n]+|\\b(?:следующее|следующий|дальше|далее|потом|затем)\\b|\\b(?:и\\s+ещё|а\\s+ещё|и\\s+еще|а\\s+еще)\\b)\\s*");
+        Pattern.compile("(?i)\\s*(?:[,;\\n]+|\\b(?:следующее|следующий|дальше|далее|потом|затем)\\b|\\b(?:и\\s+ещё|а\\s+ещё|и\\s+еще|а\\s+еще)\\b)\\s*", UNICODE_IGNORE_CASE);
 
     private static final Pattern LEADING_DESCRIPTOR = Pattern.compile(
-        "(?i)(?:^|\\s)(?:зубн|туалетн|стиральн|бумажн|влажн|сливочн|растительн|минеральн|курин|детск|жидк|питьев|свеж|тверд|твёрд|зелён|зелен|замороженн)\\p{L}*\\s+$"
+        "(?i)(?:^|\\s)(?:зубн|туалетн|стиральн|бумажн|влажн|сливочн|растительн|минеральн|курин|детск|жидк|питьев|свеж|тверд|твёрд|зелён|зелен|замороженн)\\p{L}*\\s+$", UNICODE_IGNORE_CASE
     );
 
     private static final Pattern LEADING_QUANTITY = Pattern.compile(
-        "(?i)(?:^|\\s)(?:и\\s+)?(?:\\d+|один|одну|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|полтора|полторы)\\s+$"
+        "(?i)(?:^|\\s)(?:и\\s+)?(?:\\d+|один|одну|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|полтора|полторы)\\s+$", UNICODE_IGNORE_CASE
     );
 
     public static ArrayList<String> parse(String raw) {
