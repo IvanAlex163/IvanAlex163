@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
     private void addCard(LinearLayout into,View view,int space){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(space);into.addView(view,p);
     }
-    private void addWeighted(LinearLayout l,View v,float weight,int margin){
+    private void addWeighted(View v,LinearLayout l,float weight,int margin){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,weight);p.rightMargin=dp(margin);l.addView(v,p);
     }
     private TextView action(String label,int color,int textColor,Runnable click){
