@@ -39,14 +39,15 @@ def tap(query, attribute="text", scroll=True):
             time.sleep(.8)
     raise AssertionError("Missing "+query+"; visible "+str(labels(root)))
 
-def enter(value):
+def enter(value, hide_keyboard=True):
     root=dump()
     edits=[n for n in root.iter("node") if n.attrib.get("class")=="android.widget.EditText"]
     assert edits, labels(root)
     x,y=bounds_center(edits[-1] if len(edits)>1 else edits[0])
     adb("shell","input","tap",str(x),str(y))
     adb("shell","input","text",value)
-    adb("shell","input","keyevent","4")
+    if hide_keyboard:
+        adb("shell","input","keyevent","4")
     time.sleep(.6)
 
 def assert_visible(label):
@@ -81,9 +82,11 @@ def main():
     assert_visible("milk")
     assert_visible("bread")
 
+    adb("shell","input","swipe","500","550","500","1550","320")
     tap("Новый список",attribute="content-desc")
-    enter("Office")
-    tap("Создать")
+    assert "Новый список" in labels(), "Create-list dialog did not open: "+str(labels())
+    enter("Office",hide_keyboard=False)
+    tap("Создать",scroll=False)
     assert_visible("▾  Office")
     assert_absent("milk")
     assert_absent("bread")
@@ -113,8 +116,7 @@ def main():
     for _ in range(len("Office")):
         adb("shell","input","keyevent","67")  # delete
     adb("shell","input","text","Trip")
-    adb("shell","input","keyevent","4")
-    tap("Сохранить")
+    tap("Сохранить",scroll=False)
     assert_visible("▾  Trip")
     assert_visible("coffee")
     check_running()
