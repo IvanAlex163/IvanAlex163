@@ -44,13 +44,12 @@ try:
     adb("shell","input","keyevent","4")
     time.sleep(1)
     tap("Разобрать список")
-    adb("shell","input","keyevent","4")
     tap("Добавить все")
     root=dump()
     labels=[n.attrib.get("text","") for n in root.iter("node")]
     assert any("milk"==x for x in labels), labels
     assert any("bread"==x for x in labels), labels
-    assert "com.finmate.personal.v13" in adb("shell","pidof","com.finmate.personal.v13"), "Application stopped"
+    assert adb("shell","pidof","com.finmate.personal.v13").strip().isdigit(), "Application stopped"
     print("ANDROID SMOKE PASSED: manual two-item shopping save and render")
 except Exception:
     print(adb("logcat","-d","-s","AndroidRuntime:E","FinMate:E"))
