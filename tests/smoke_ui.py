@@ -26,10 +26,10 @@ def tap(query, attribute="text", scroll=True):
     root = None
     for attempt in range(6):
         root = dump()
-        matches = [n for n in root.iter("node") if query in n.attrib.get(attribute, "")]
+        matches = [n for n in root.iter("node") if query.casefold() in n.attrib.get(attribute, "").casefold()]
         if matches:
             # Choose the exact label if there are multiple matches.
-            matches.sort(key=lambda n: n.attrib.get(attribute, "") != query)
+            matches.sort(key=lambda n: n.attrib.get(attribute, "").casefold() != query.casefold())
             x,y = bounds_center(matches[0])
             adb("shell","input","tap",str(x),str(y))
             time.sleep(1)
