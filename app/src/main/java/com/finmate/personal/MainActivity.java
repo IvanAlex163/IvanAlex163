@@ -143,15 +143,70 @@ public class MainActivity extends Activity {
     }
     private void spaceHorizontal(LinearLayout l,int w){View v=new View(this);l.addView(v,new LinearLayout.LayoutParams(dp(w),1));}
     private void stats(){
-        body.addView(text("Статистика",24,FG,true));space(body,14);
-        card(body,text("За месяц: "+money(db.monthTotal())+" "+currency,23,ACCENT,true));
-        Cursor c=db.getReadableDatabase().rawQuery("SELECT category,SUM(amount) FROM expenses WHERE created>=? GROUP BY category ORDER BY SUM(amount) DESC",new String[]{new SimpleDateFormat("yyyy-MM",Locale.ROOT).format(new Date())+"-01"});
-        try{while(c.moveToNext()){
-            String label=c.getString(0);long value=c.getLong(1);
-            LinearLayout l=vertical();l.addView(text(label,16,FG,true));space(l,6);l.addView(text(money(value)+" "+currency,17,ACCENT,false));card(body,l);
-        }}finally{c.close();}
-        space(body,8);body.addView(button("Экспорт расходов CSV",()->exportCsv()));
-        space(body,8);body.addView(text("Данные сохраняются локально. Для переноса телефона регулярно экспортируй CSV.",12,MUTED,false));
+        body.addView(text("Статистика расходов",24,FG,true));
+        space(body,6);
+        body.addView(text("Категории за текущий месяц",13,MUTED,false));
+        space(body,14);
+        long afterId=getPreferences(0).getLong("stats_reset_after_id",0L);
+        ArrayList<String> labels=new ArrayList<>();
+        ArrayList<Long> amounts=new ArrayList<>();
+        String month=new SimpleDateFormat("yyyy-MM",Locale.ROOT).format(new Date())+"-01";
+        Cursor c=db.getReadableDatabase().rawQuery(
+            "SELECT category,SUM(amount) FROM expenses WHERE created>=? AND id>? GROUP BY category ORDER BY SUM(amount) DESC",
+            new String[]{month,Long.toString(afterId)});
+        long total=0;
+        try{
+            while(c.moveToNext()){
+                labels.add(c.getString(0));
+                long value=c.getLong(1);
+                amounts.add(value);
+                total+=value;
+            }
+        }finally{c.close();}
+        LinearLayout display=vertical();
+        display.addView(text("Куда уходят деньги",18,FG,true));
+        space(display,8);
+        display.addView(new DonutChartView(this,amounts,money(total)+" "+currency),
+            new LinearLayout.LayoutParams(-1,dp(250)));
+        space(display,8);
+        if(labels.isEmpty()){
+            TextView empty=text("Пока нет расходов для диаграммы",14,MUTED,false);
+            empty.setGravity(Gravity.CENTER);display.addView(empty);
+        }else{
+            for(int i=0;i<labels.size();i++){
+                LinearLayout line=horizontal();
+                line.addView(text("●",18,DonutChartView.color(i),true));
+                spaceHorizontal(line,10);
+                LinearLayout names=vertical();
+                names.addView(text(labels.get(i),15,FG,true));
+                double part=total==0?0:amounts.get(i)*100.0/total;
+                names.addView(text(String.format(Locale.forLanguageTag("ru-RU"),"%.1f%%",part),12,MUTED,false));
+                line.addView(names,new LinearLayout.LayoutParams(0,-2,1));
+                line.addView(text(money(amounts.get(i))+" "+currency,14,FG,true));
+                display.addView(line);
+                space(display,13);
+            }
+        }
+        card(body,display);
+        body.addView(button("Экспорт расходов CSV",()->exportCsv()));
+        space(body,11);
+        Button reset=button("↺  Сбросить статистику",()->confirmResetStats());
+        reset.setTextColor(Color.WHITE);
+        reset.setBackground(shape(Color.rgb(136,41,55),13));
+        body.addView(reset);
+        space(body,10);
+        body.addView(text("Сброс обнулит диаграмму и статистику с текущего момента. История расходов и список покупок сохранятся.",12,MUTED,false));
+    }
+    private void confirmResetStats(){
+        new AlertDialog.Builder(this)
+            .setTitle("Сбросить статистику?")
+            .setMessage("Графики и итоги будут считаться заново, начиная со следующего расхода. История операций и список покупок НЕ удаляются.")
+            .setNegativeButton("Отмена",null)
+            .setPositiveButton("Сбросить",(d,w)->{
+                getPreferences(0).edit().putLong("stats_reset_after_id",db.getLastExpenseId()).apply();
+                show();
+                toast("Статистика сброшена, операции сохранены");
+            }).show();
     }
     private void exportCsv(){
         try{
@@ -193,17 +248,38 @@ public class MainActivity extends Activity {
         }
     }
     private void reviewShopping(String raw){
-        EditText e=field("Товары через запятую");e.setText(raw.replaceAll("(?i)\\b(добавь|нужно купить|купить|в список)\\b","").trim());
-        LinearLayout holder=vertical();pad(holder,12);holder.addView(e);
-        new AlertDialog.Builder(this).setTitle("Проверь распознанные товары").setView(holder)
-            .setPositiveButton("Добавить",(d,w)->{addItems(e.getText().toString());show();}).setNegativeButton("Отмена",null).show();
+        ArrayList<String> proposed=ShoppingParser.parse(raw);
+        LinearLayout holder=vertical();pad(holder,16);
+        holder.addView(text("Каждый товар — отдельная строка. Исправь разделение перед сохранением.",13,MUTED,false));
+        space(holder,10);
+        EditText e=field("Молоко 2 л\nХлеб\nЯйца 10 шт.");
+        e.setSingleLine(false);
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+            android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE |
+            android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        e.setMinLines(5);e.setMaxLines(12);e.setHorizontallyScrolling(false);
+        e.setText(android.text.TextUtils.join("\n",proposed));
+        holder.addView(e);space(holder,10);
+        holder.addView(text("Найдено позиций: "+proposed.size(),12,ACCENT,false));
+        new AlertDialog.Builder(this).setTitle("Проверь список покупок").setView(holder)
+            .setPositiveButton("Добавить",(d,w)->{
+                int count=0;
+                for(String line:e.getText().toString().split("\\r?\\n")){
+                    String value=line.trim();
+                    if(value.isEmpty())continue;
+                    ContentValues cv=new ContentValues();
+                    cv.put("name",value);cv.put("checked",0);
+                    db.getWritableDatabase().insert("shopping",null,cv);
+                    count++;
+                }
+                toast("Добавлено товаров: "+count);show();
+            }).setNegativeButton("Отмена",null).show();
     }
-    private void addItems(String text){
-        String cleaned=text.trim();
-        if(cleaned.isEmpty())return;
-        String[] values=cleaned.split("\\s*[,;\\n]\\s*|\\s+и\\s+");
-        for(String part:values){String v=part.trim();if(v.isEmpty())continue;
-            ContentValues cv=new ContentValues();cv.put("name",v);cv.put("checked",0);db.getWritableDatabase().insert("shopping",null,cv);
+    private void addItems(String raw){
+        for(String value:ShoppingParser.parse(raw)){
+            ContentValues cv=new ContentValues();
+            cv.put("name",value);cv.put("checked",0);
+            db.getWritableDatabase().insert("shopping",null,cv);
         }
     }
     private void reviewExpense(String raw){
@@ -224,6 +300,10 @@ public class MainActivity extends Activity {
         long monthTotal(){
             String month=new SimpleDateFormat("yyyy-MM",Locale.ROOT).format(new Date())+"-01";
             Cursor c=getReadableDatabase().rawQuery("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE created>=?",new String[]{month});
+            try{return c.moveToFirst()?c.getLong(0):0;}finally{c.close();}
+        }
+        long getLastExpenseId(){
+            Cursor c=getReadableDatabase().rawQuery("SELECT COALESCE(MAX(id),0) FROM expenses",null);
             try{return c.moveToFirst()?c.getLong(0):0;}finally{c.close();}
         }
         long getExpenseCount(){

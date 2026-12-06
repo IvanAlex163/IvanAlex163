@@ -19,13 +19,17 @@ jobs:
           gradle-version: '8.10.2'
       - name: Set up SDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Test shopping parser
+        run: |
+          mkdir -p build/parser-tests
+          javac -encoding UTF-8 -d build/parser-tests app/src/main/java/com/finmate/personal/ShoppingParser.java tests/com/finmate/personal/ShoppingParserTest.java
+          java -cp build/parser-tests com.finmate.personal.ShoppingParserTest
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: FinMate-Android-APK
+          name: FinMate-Android-APK-v1-1
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

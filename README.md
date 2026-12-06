@@ -19,3 +19,10 @@ GitHub Actions: **Build FinMate APK** on branch finmate-android. Download **FinM
 - Export currently shares CSV text; use a receiving app to save it
 - Currency selection relabels existing amounts without conversion; confirm warning
 - Debug APK is for private test installation, not Play Store release
+
+## v1.1
+- Russian voice list segmentation with editable one-item-per-line review (dictionary-based; unrecognized product names may require manual edit).
+- Donut chart with spending share (%) and amount by category.
+- Statistics reset with confirmation; preserves original expense history and shopping list.
+- Shopping-cart launcher icon.
+- v1.1 uses a separate Android app ID because the v1.0 debug signing key was not retained. It installs alongside v1.0, and existing v1.0 local data is NOT imported automatically. Do not uninstall v1.0 until you have checked/exported data.
