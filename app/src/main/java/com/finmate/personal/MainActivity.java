@@ -24,7 +24,9 @@ public class MainActivity extends Activity {
     private final String[] TABS={"Главная","Расходы","Покупки","Статистика"};
     private final String[] TAB_SYMBOLS={"⌂","▤","🛒","▥"};
     private Db db;
-    private LinearLayout root,body;
+    private LinearLayout root,body,bottomBar;
+    private long currentListId=1L;
+    private int topInset=0,bottomInset=0;
     private int activeTab=0, monthOffset=0, statsMode=0, statsOffset=0;
     private String currency="UZS", pendingRaw="", pendingType="shopping", voiceMode="shopping";
     private boolean resumed=false,voicePending=false;
@@ -91,8 +93,13 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+        if(Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+        }
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         db=new Db(this);prefs=getPreferences(0);currency=prefs.getString("currency","UZS");
+        currentListId=prefs.getLong("selected_shopping_list",1L);
+        if(!db.listExists(currentListId)){currentListId=db.firstListId();prefs.edit().putLong("selected_shopping_list",currentListId).apply();}
         if(state!=null){activeTab=state.getInt("tab",0);monthOffset=state.getInt("month",0);statsMode=state.getInt("statsMode",0);statsOffset=state.getInt("statsOffset",0);pendingRaw=state.getString("pendingRaw","");pendingType=state.getString("pendingType","shopping");}
         render();
     }
@@ -104,7 +111,7 @@ public class MainActivity extends Activity {
 
     private void selectTab(int t){activeTab=t;render();}
     private void render(){
-        root=col();root.setBackgroundColor(BG);setContentView(root);
+        root=col();root.setBackgroundColor(BG);bottomBar=null;setContentView(root);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         body=col();pad(body,20,12);scroll.addView(body);
@@ -121,6 +128,18 @@ public class MainActivity extends Activity {
             body.addView(action("Главная",GREEN,BG,()->{activeTab=0;render();}));
         }
         gap(body,22);bottomNav();
+        if(Build.VERSION.SDK_INT>=30){
+            root.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets st=insets.getInsets(WindowInsets.Type.statusBars()|WindowInsets.Type.displayCutout());
+                android.graphics.Insets nav=insets.getInsets(WindowInsets.Type.navigationBars());
+                topInset=Math.max(st.top,0);
+                bottomInset=Math.max(nav.bottom,0);
+                root.setPadding(0,topInset,0,0);
+                if(bottomBar!=null)bottomBar.setPadding(dp(10),dp(9),dp(10),dp(9)+bottomInset);
+                return insets;
+            });
+            root.requestApplyInsets();
+        }
     }
     private void bottomNav(){
         LinearLayout nav=row();nav.setBackgroundColor(Color.rgb(12,24,42));pad(nav,10,9);
@@ -134,6 +153,7 @@ public class MainActivity extends Activity {
             item.setOnClickListener(v->selectTab(t));
         }
         root.addView(nav,new LinearLayout.LayoutParams(-1,-2));
+        bottomBar=nav;
     }
     private void titleBar(String label,String right,Runnable onRight){
         LinearLayout row=row();
@@ -269,66 +289,185 @@ public class MainActivity extends Activity {
     }
     private void shopping(){
         LinearLayout header=row();
-        header.addView(txt("Список покупок",25,WHITE,true),new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(txt("Списки покупок",25,WHITE,true),new LinearLayout.LayoutParams(0,-2,1));
         TextView clean=txt("♲",23,MUTED,false);pad(clean,12,10);header.addView(clean);
-        clean.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Очистить отмеченные?")
+        clean.setContentDescription("Очистить отмеченные товары");
+        clean.setOnClickListener(v->new AlertDialog.Builder(this)
+          .setTitle("Очистить отмеченные товары?")
+          .setMessage("Будут удалены отмеченные позиции только из текущего списка.")
           .setNegativeButton("Отмена",null)
-          .setPositiveButton("Удалить",(a,b)->{db.getWritableDatabase().delete("shopping","checked=1",null);render();}).show());
-        body.addView(header);gap(body,18);
-        Cursor count=db.getReadableDatabase().rawQuery("SELECT COUNT(*),COALESCE(SUM(checked),0) FROM shopping",null);
+          .setPositiveButton("Очистить",(a,b)->{
+              db.getWritableDatabase().delete("shopping","checked=1 AND list_id=?",new String[]{""+currentListId});
+              render();
+          }).show());
+        body.addView(header);gap(body,12);
+        String listName=db.listName(currentListId);
+        if(listName==null){
+            currentListId=db.firstListId();
+            prefs.edit().putLong("selected_shopping_list",currentListId).apply();
+            listName=db.listName(currentListId);
+        }
+        LinearLayout selector=surface(CARD,18,12,12);
+        selector.addView(txt("ТЕКУЩИЙ СПИСОК",11,MUTED,true));gap(selector,8);
+        LinearLayout buttons=row();
+        TextView choice=action("▾  "+listName,CARD2,WHITE,()->chooseShoppingList());
+        choice.setMaxLines(1);choice.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        addWeighted(choice,buttons,1f,7);
+        TextView add=action("+",GREEN,BG,()->nameListDialog(false));
+        add.setContentDescription("Новый список");
+        buttons.addView(add,new LinearLayout.LayoutParams(dp(51),-2));
+        TextView more=action("⋮",CARD2,WHITE,()->shoppingListActions());
+        more.setContentDescription("Переименовать или удалить список");
+        LinearLayout.LayoutParams moreP=new LinearLayout.LayoutParams(dp(51),-2);
+        moreP.leftMargin=dp(6);buttons.addView(more,moreP);
+        selector.addView(buttons);
+        addCard(body,selector,14);
+        Cursor count=db.getReadableDatabase().rawQuery(
+            "SELECT COUNT(*),COALESCE(SUM(checked),0) FROM shopping WHERE list_id=?",
+            new String[]{""+currentListId});
         int all=0,done=0;
         try{if(count.moveToFirst()){all=count.getInt(0);done=count.getInt(1);}}finally{count.close();}
         LinearLayout progress=row();
-        progress.addView(txt(done+" из "+all,16,WHITE,true),new LinearLayout.LayoutParams(0,-2,1));
-        progress.addView(txt(all==0?"0%":Math.round(done*100f/all)+"%",15,WHITE,true));body.addView(progress);gap(body,9);
-        LinearLayout bar=col();bar.setBackground(bg(CARD,10));
-        View fill=new View(this);fill.setBackground(bg(GREEN,10));
-        LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-1,dp(8));
-        // ProgressBar handles dynamic width and accessibility.
+        progress.addView(txt(done+" из "+all+" куплено",16,WHITE,true),new LinearLayout.LayoutParams(0,-2,1));
+        progress.addView(txt(all==0?"0%":Math.round(done*100f/all)+"%",15,WHITE,true));
+        body.addView(progress);gap(body,7);
         ProgressBar pb=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         pb.setMax(Math.max(1,all));pb.setProgress(done);
         pb.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
         pb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(CARD2));
-        body.addView(pb,new LinearLayout.LayoutParams(-1,dp(8)));gap(body,19);
-        if(all==0)body.addView(txt("Список пока пуст. Добавь товары голосом или текстом.",14,MUTED,false));
-        Cursor c=db.getReadableDatabase().rawQuery("SELECT id,name,checked FROM shopping ORDER BY checked ASC,id DESC",null);
+        body.addView(pb,new LinearLayout.LayoutParams(-1,dp(8)));gap(body,14);
+        if(all==0)body.addView(txt("В этом списке пока нет покупок.",14,MUTED,false));
+        Cursor c=db.getReadableDatabase().rawQuery(
+            "SELECT id,name,checked FROM shopping WHERE list_id=? ORDER BY checked ASC,id DESC",
+            new String[]{""+currentListId});
         try{
             while(c.moveToNext()){
-                final long id=c.getLong(0);String name=c.getString(1);boolean checked=c.getInt(2)==1;
+                final long id=c.getLong(0);
+                String name=c.getString(1);
+                boolean checked=c.getInt(2)==1;
                 LinearLayout item=row();pad(item,5,8);
-                CheckBox box=new CheckBox(this);box.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));
+                CheckBox box=new CheckBox(this);
+                box.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));
                 box.setText(name);box.setTextSize(16);box.setTextColor(checked?MUTED:WHITE);box.setChecked(checked);
                 item.addView(box,new LinearLayout.LayoutParams(0,-2,1));
                 box.setOnCheckedChangeListener((v,value)->{
-                    ContentValues x=new ContentValues();x.put("checked",value?1:0);
-                    db.getWritableDatabase().update("shopping",x,"id=?",new String[]{""+id});render();
+                    ContentValues record=new ContentValues();record.put("checked",value?1:0);
+                    db.getWritableDatabase().update("shopping",record,"id=? AND list_id=?",
+                        new String[]{""+id,""+currentListId});render();
                 });
                 TextView del=txt("×",24,MUTED,false);pad(del,10,7);item.addView(del);
-                del.setOnClickListener(v->{db.getWritableDatabase().delete("shopping","id=?",new String[]{""+id});render();});
+                del.setContentDescription("Удалить "+name);
+                del.setOnClickListener(v->{
+                    db.getWritableDatabase().delete("shopping","id=? AND list_id=?",
+                        new String[]{""+id,""+currentListId});render();
+                });
                 body.addView(item);
                 View divider=new View(this);divider.setBackgroundColor(Color.rgb(26,40,58));
                 body.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
             }
         }finally{c.close();}
-        gap(body,20);
-        addCard(body,gradientAction("🎙  Добавить голосом",Color.rgb(110,44,210),Color.rgb(27,85,185),()->voice("shopping")),12);
+        gap(body,17);
+        addCard(body,gradientAction("🎙  Добавить голосом",
+          Color.rgb(110,44,210),Color.rgb(27,85,185),()->voice("shopping")),12);
         if(!pendingRaw.isEmpty()&&pendingType.equals("shopping"))shoppingPreview();
         LinearLayout manual=surface(CARD,18,13,13);
         manual.addView(txt("Добавить вручную",15,WHITE,true));gap(manual,10);
-        EditText text=input("Хлеб, молоко 2 л, яйца");
-        manual.addView(text);gap(manual,10);
+        EditText text=input("Хлеб, молоко 2 л, яйца");manual.addView(text);gap(manual,10);
         manual.addView(action("+  Разобрать список",Color.rgb(35,174,118),BG,()->{
             String raw=text.getText().toString().trim();
             if(raw.isEmpty()){text.setError("Сначала введи товары");return;}
-            pendingRaw=raw;pendingType="shopping";
-            safeRenderAfterShopping();
+            pendingRaw=raw;pendingType="shopping";safeRenderAfterShopping();
         }));
         addCard(body,manual,10);
-        String err=prefs.getString("voice_error","");
-        if(!err.isEmpty()){
-            TextView diag=txt("⚠ Отчёт о последней ошибке диктовки",12,MUTED,false);
-            body.addView(diag);diag.setOnClickListener(v->showError());
+        if(!prefs.getString("voice_error","").isEmpty()){
+            TextView diagnostics=txt("⚠ Последняя ошибка приложения",12,MUTED,false);
+            body.addView(diagnostics);diagnostics.setOnClickListener(v->showError());
         }
+    }
+    private void selectShoppingList(long id){
+        if(!db.listExists(id)){toast("Список не найден");return;}
+        currentListId=id;pendingRaw="";
+        prefs.edit().putLong("selected_shopping_list",id).apply();
+        render();
+    }
+    private void chooseShoppingList(){
+        ArrayList<Long> ids=new ArrayList<>();
+        ArrayList<String> labels=new ArrayList<>();
+        Cursor c=db.getReadableDatabase().rawQuery(
+            "SELECT l.id,l.name,(SELECT COUNT(*) FROM shopping AS s WHERE s.list_id=l.id) FROM shopping_lists AS l ORDER BY l.id",null);
+        try{
+            while(c.moveToNext()){
+                ids.add(c.getLong(0));
+                labels.add((c.getLong(0)==currentListId?"✓  ":"   ")+c.getString(1)+"   ·   "+c.getInt(2)+" поз.");
+            }
+        }finally{c.close();}
+        new AlertDialog.Builder(this).setTitle("Выбери список")
+            .setItems(labels.toArray(new String[0]),(d,i)->selectShoppingList(ids.get(i)))
+            .setNeutralButton("+ Новый",(d,w)->nameListDialog(false))
+            .setNegativeButton("Отмена",null).show();
+    }
+    private void shoppingListActions(){
+        new AlertDialog.Builder(this).setTitle(db.listName(currentListId))
+            .setItems(new String[]{"Переименовать","Удалить список"},(d,i)->{
+                if(i==0)nameListDialog(true);else confirmDeleteShoppingList();
+            }).show();
+    }
+    private void nameListDialog(boolean rename){
+        LinearLayout holder=col();pad(holder,18,12);
+        EditText name=input("Название списка");
+        name.setSingleLine(true);name.setMaxLines(1);
+        if(rename)name.setText(db.listName(currentListId));
+        holder.addView(name);
+        AlertDialog dialog=new AlertDialog.Builder(this)
+            .setTitle(rename?"Переименовать список":"Новый список")
+            .setView(holder).setPositiveButton(rename?"Сохранить":"Создать",null)
+            .setNegativeButton("Отмена",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v->{
+            String value=name.getText().toString().trim();
+            if(value.isEmpty()){name.setError("Введи название");return;}
+            if(value.length()>60){name.setError("Максимум 60 символов");return;}
+            try{
+                if(rename){
+                    ContentValues record=new ContentValues();record.put("name",value);
+                    if(db.getWritableDatabase().update("shopping_lists",record,"id=?",
+                      new String[]{""+currentListId})!=1)throw new SQLException("Не удалось переименовать список");
+                }else{
+                    ContentValues record=new ContentValues();record.put("name",value);
+                    long id=db.getWritableDatabase().insertOrThrow("shopping_lists",null,record);
+                    if(id<1)throw new SQLException("Не удалось создать список");
+                    currentListId=id;
+                    prefs.edit().putLong("selected_shopping_list",id).apply();
+                }
+                pendingRaw="";dialog.dismiss();render();
+            }catch(Exception ex){saveVoiceError(ex);name.setError("Ошибка сохранения названия");}
+        }));
+        dialog.show();
+    }
+    private void confirmDeleteShoppingList(){
+        long deletingId=currentListId;
+        if(db.listCount()<=1){toast("Нельзя удалить единственный список");return;}
+        String name=db.listName(deletingId);
+        Cursor c=db.getReadableDatabase().rawQuery(
+            "SELECT COUNT(*) FROM shopping WHERE list_id=?",new String[]{""+deletingId});
+        int count=0;
+        try{if(c.moveToFirst())count=c.getInt(0);}finally{c.close();}
+        new AlertDialog.Builder(this)
+            .setTitle("Удалить «"+name+"»?")
+            .setMessage("Будут безвозвратно удалены этот список и "+count+" товаров в нём. Остальные списки останутся.")
+            .setNegativeButton("Отмена",null)
+            .setPositiveButton("Удалить",(d,w)->{
+                SQLiteDatabase database=db.getWritableDatabase();
+                try{
+                    database.beginTransaction();
+                    database.delete("shopping","list_id=?",new String[]{""+deletingId});
+                    database.delete("shopping_lists","id=?",new String[]{""+deletingId});
+                    database.setTransactionSuccessful();
+                }catch(Exception ex){saveVoiceError(ex);toast("Не удалось удалить список");return;}
+                finally{if(database.inTransaction())database.endTransaction();}
+                currentListId=db.firstListId();
+                prefs.edit().putLong("selected_shopping_list",currentListId).apply();
+                pendingRaw="";render();
+            }).show();
     }
     private void shoppingPreview(){
         ArrayList<String> parts;
@@ -370,6 +509,7 @@ public class MainActivity extends Activity {
                 ContentValues record=new ContentValues();
                 record.put("name",value.trim());
                 record.put("checked",0);
+                record.put("list_id",currentListId);
                 long inserted=database.insertOrThrow("shopping",null,record);
                 if(inserted<0)throw new SQLiteException("Не удалось сохранить товар");
             }
@@ -578,18 +718,46 @@ public class MainActivity extends Activity {
             }).setNegativeButton("Закрыть",null).show();
     }
     private static class Db extends SQLiteOpenHelper {
-        Db(Context context){super(context,"finmate.db",null,1);}
-        @Override public void onCreate(SQLiteDatabase db){
-            db.execSQL("CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,category TEXT NOT NULL,amount INTEGER NOT NULL,created TEXT NOT NULL)");
-            db.execSQL("CREATE TABLE shopping(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,checked INTEGER NOT NULL DEFAULT 0)");
+        Db(Context context){super(context,"finmate.db",null,2);}
+        @Override public void onCreate(SQLiteDatabase d){
+            d.execSQL("CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,category TEXT NOT NULL,amount INTEGER NOT NULL,created TEXT NOT NULL)");
+            d.execSQL("CREATE TABLE shopping_lists(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL)");
+            d.execSQL("INSERT INTO shopping_lists(id,name) VALUES(1,'Мой список')");
+            d.execSQL("CREATE TABLE shopping(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,checked INTEGER NOT NULL DEFAULT 0,list_id INTEGER NOT NULL DEFAULT 1)");
+            d.execSQL("CREATE INDEX idx_shopping_list_id ON shopping(list_id)");
         }
-        @Override public void onUpgrade(SQLiteDatabase db,int from,int to){}
+        @Override public void onUpgrade(SQLiteDatabase d,int from,int to){
+            if(from<2){
+                d.execSQL("CREATE TABLE IF NOT EXISTS shopping_lists(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL)");
+                d.execSQL("INSERT OR IGNORE INTO shopping_lists(id,name) VALUES(1,'Мой список')");
+                d.execSQL("ALTER TABLE shopping ADD COLUMN list_id INTEGER NOT NULL DEFAULT 1");
+                d.execSQL("CREATE INDEX IF NOT EXISTS idx_shopping_list_id ON shopping(list_id)");
+            }
+        }
+        boolean listExists(long id){
+            Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM shopping_lists WHERE id=? LIMIT 1",new String[]{""+id});
+            try{return c.moveToFirst();}finally{c.close();}
+        }
+        long firstListId(){
+            Cursor c=getReadableDatabase().rawQuery("SELECT id FROM shopping_lists ORDER BY id LIMIT 1",null);
+            try{return c.moveToFirst()?c.getLong(0):1L;}finally{c.close();}
+        }
+        String listName(long id){
+            Cursor c=getReadableDatabase().rawQuery("SELECT name FROM shopping_lists WHERE id=? LIMIT 1",new String[]{""+id});
+            try{return c.moveToFirst()?c.getString(0):null;}finally{c.close();}
+        }
+        long listCount(){
+            Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM shopping_lists",null);
+            try{return c.moveToFirst()?c.getLong(0):0;}finally{c.close();}
+        }
         long latestId(){
             Cursor c=getReadableDatabase().rawQuery("SELECT COALESCE(MAX(id),0) FROM expenses",null);
             try{return c.moveToFirst()?c.getLong(0):0;}finally{c.close();}
         }
         long total(String from,String to,long reset){
-            Cursor c=getReadableDatabase().rawQuery("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE created>=? AND created<? AND id>?",new String[]{from,to,""+reset});
+            Cursor c=getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE created>=? AND created<? AND id>?",
+                new String[]{from,to,""+reset});
             try{return c.moveToFirst()?c.getLong(0):0;}finally{c.close();}
         }
     }

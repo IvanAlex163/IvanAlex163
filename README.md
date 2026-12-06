@@ -23,3 +23,11 @@ GitHub Actions / Build FinMate APK, branch finmate-android.
 
 ## Version 1.3
 Safer manual and voice shopping workflow: input -> inline preview -> confirm -> SQLite transaction -> render. Errors are captured and can be copied via Settings. Separate package ID so v1.2 is not overwritten, due to per-run debug signing keys.
+
+
+## Version 1.4
+- Independent named shopping lists with create / switch / rename / delete.
+- Existing v1 schema migrates safely to shopping_lists(id,name) plus shopping.list_id DEFAULT 1 without deleting expenses or check states; all existing rows map to "Мой список".
+- Shopping input, voice, check/uncheck, progress and clear-checked are scoped to selected list.
+- Insets-aware Android 15+ header avoids overlapping status clock and battery, bottom bar avoids navigation controls.
+- Version 1.4 uses a separate package ID because v1.3 was debug-signed on an ephemeral GitHub runner. The Android OS cannot import private v1.3 local data into v1.4 automatically. Do not uninstall v1.3 while it contains anything valuable.
