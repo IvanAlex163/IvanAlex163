@@ -430,11 +430,11 @@ public class MainActivity extends Activity {
                 if(rename){
                     ContentValues record=new ContentValues();record.put("name",value);
                     if(db.getWritableDatabase().update("shopping_lists",record,"id=?",
-                      new String[]{""+currentListId})!=1)throw new SQLException("Не удалось переименовать список");
+                      new String[]{""+currentListId})!=1)throw new SQLiteException("Не удалось переименовать список");
                 }else{
                     ContentValues record=new ContentValues();record.put("name",value);
                     long id=db.getWritableDatabase().insertOrThrow("shopping_lists",null,record);
-                    if(id<1)throw new SQLException("Не удалось создать список");
+                    if(id<1)throw new SQLiteException("Не удалось создать список");
                     currentListId=id;
                     prefs.edit().putLong("selected_shopping_list",id).apply();
                 }
