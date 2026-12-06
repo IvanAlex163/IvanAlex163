@@ -27,6 +27,8 @@ def tap(text):
                     adb("shell","input","tap",str((pts[0]+pts[2])//2),str((pts[1]+pts[3])//2))
                     time.sleep(1)
                     return
+        # Move the scrollable list when the control is below the fold.
+        adb("shell","input","swipe","530","1450","530","550","350")
         time.sleep(1)
     raise AssertionError("Missing control: "+text+"; visible text: "+str([n.attrib.get("text") for n in root.iter("node")]))
 
@@ -39,7 +41,10 @@ try:
     pt=list(map(int,re.findall(r"\d+",inp.attrib.get("bounds",""))))
     adb("shell","input","tap",str((pt[0]+pt[2])//2),str((pt[1]+pt[3])//2))
     adb("shell","input","text","milk,bread")
+    adb("shell","input","keyevent","4")
+    time.sleep(1)
     tap("Разобрать список")
+    adb("shell","input","keyevent","4")
     tap("Добавить все")
     root=dump()
     labels=[n.attrib.get("text","") for n in root.iter("node")]
