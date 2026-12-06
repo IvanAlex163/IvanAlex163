@@ -31,24 +31,24 @@ public final class ShoppingParser {
 
     // Match common nouns in multiple grammatical forms.
     private static final Pattern PRODUCT =
-        Pattern.compile("(?iuU)\\b(?:" + STEMS.substring(0, STEMS.length()-1) + ")\\p{L}*\\b");
+        Pattern.compile("(?i)\\b(?:" + STEMS.substring(0, STEMS.length()-1) + ")\\p{L}*\\b");
 
     private static final Pattern EXPLICIT =
-        Pattern.compile("(?iuU)\\s*(?:[,;\\n]+|\\b(?:следующее|следующий|дальше|далее|потом|затем)\\b|\\b(?:и\\s+ещё|а\\s+ещё|и\\s+еще|а\\s+еще)\\b)\\s*");
+        Pattern.compile("(?i)\\s*(?:[,;\\n]+|\\b(?:следующее|следующий|дальше|далее|потом|затем)\\b|\\b(?:и\\s+ещё|а\\s+ещё|и\\s+еще|а\\s+еще)\\b)\\s*");
 
     private static final Pattern LEADING_DESCRIPTOR = Pattern.compile(
-        "(?iuU)(?:^|\\s)(?:зубн|туалетн|стиральн|бумажн|влажн|сливочн|растительн|минеральн|курин|детск|жидк|питьев|свеж|тверд|твёрд|зелён|зелен|замороженн)\\p{L}*\\s+$"
+        "(?i)(?:^|\\s)(?:зубн|туалетн|стиральн|бумажн|влажн|сливочн|растительн|минеральн|курин|детск|жидк|питьев|свеж|тверд|твёрд|зелён|зелен|замороженн)\\p{L}*\\s+$"
     );
 
     private static final Pattern LEADING_QUANTITY = Pattern.compile(
-        "(?iuU)(?:^|\\s)(?:и\\s+)?(?:\\d+|один|одну|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|полтора|полторы)\\s+$"
+        "(?i)(?:^|\\s)(?:и\\s+)?(?:\\d+|один|одну|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|полтора|полторы)\\s+$"
     );
 
     public static ArrayList<String> parse(String raw) {
         ArrayList<String> result=new ArrayList<>();
         if(raw==null)return result;
         String cleaned=raw.trim()
-            .replaceAll("(?iuU)^(?:пожалуйста\\s+)?(?:добавь(?:те)?\\s+(?:мне\\s+)?(?:в\\s+список\\s+)?|нужно\\s+купить\\s+|надо\\s+купить\\s+|купи(?:те)?\\s+|в\\s+список\\s+)(?:купить\\s+)?", "")
+            .replaceAll("(?i)^(?:пожалуйста\\s+)?(?:добавь(?:те)?\\s+(?:мне\\s+)?(?:в\\s+список\\s+)?|нужно\\s+купить\\s+|надо\\s+купить\\s+|купи(?:те)?\\s+|в\\s+список\\s+)(?:купить\\s+)?", "")
             .trim();
         if(cleaned.isEmpty())return result;
         for(String chunk:EXPLICIT.split(cleaned)){
@@ -82,8 +82,8 @@ public final class ShoppingParser {
     }
 
     private static void add(ArrayList<String> values,String raw){
-        String x=raw.trim().replaceAll("(?iuU)^(?:и|а|ещё|еще)\\s+","")
-            .replaceAll("(?iuU)\\s+(?:и|а)\\s*$","").trim();
+        String x=raw.trim().replaceAll("(?i)^(?:и|а|ещё|еще)\\s+","")
+            .replaceAll("(?i)\\s+(?:и|а)\\s*$","").trim();
         if(!x.isEmpty())values.add(x);
     }
 }
